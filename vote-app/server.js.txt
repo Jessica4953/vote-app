@@ -1,0 +1,63 @@
+const express = require('express');
+const bodyParser = require('body-parser');
+const fetch = require('node-fetch');
+const { MongoClient } = require('mongodb');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+// ===== CONFIG =====
+const BOT_TOKEN = '8337863251:AAGs_GDRsTHELOcqpn1H7DRY2SrxpBHpe2k';   // 🔴 Thay bằng Bot Token thật
+const CHAT_ID  = '@ngaymaiii_bot';      // 🔴 Thay bằng Chat ID thật
+const MONGO_URI = 'YOUR_MONGO_URI';   // 🔴 Thay bằng MongoDB URI
+
+let voteCollection;
+
+// ===== Middleware =====
+app.use(bodyParser.json());
+app.use(express.static('public'));
+
+// ===== Connect MongoDB =====
+MongoClient.connect(MONGO_URI, { useUnifiedTopology: true })
+  .then(client => {
+    const db = client.db('voteDB');
+    voteCollection = db.collection('votes');
+    console.log('MongoDB connected');
+  })
+  .catch(err => console.error('MongoDB connect error:', err));
+
+// ===== API nhận phiếu bình chọn =====
+app.post('/vote', async (req, res) => {
+    const { user, choice, time } = req.body;
+    if (!user || !choice || !time) return res.status(400).send({ error: 'Missing fields' });
+
+    const message = `🗳️ Bình chọn mới:\n👤 ${user.name}\n📧 ${user.email || "-"}\n🆔 FB ID: ${user.id}\n🏬 Cửa hàng: ${choice}\n🕒 ${time}`;
+    
+    try {
+        // Gửi Telegram
+        await fetch(`https://api.telegram.org/bot${8337863251:AAGs_GDRsTHELOcqpn1H7DRY2SrxpBHpe2k}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: @ngaymaiii_bot, text: message })
+        });
+
+        // Lưu MongoDB
+        await voteCollection.insertOne({ user, choice, time });
+        res.send({ success: true });
+    } catch (err) {
+        console.error('Lỗi gửi Telegram / MongoDB:', err);
+        res.status(500).send({ error: 'Failed' });
+    }
+});
+
+// ===== API lấy danh sách phiếu (Admin) =====
+app.get('/votes', async (req, res) => {
+    try {
+        const votes = await voteCollection.find({}).toArray();
+        res.send(votes);
+    } catch(err){
+        res.status(500).send({ error: 'Failed to fetch votes' });
+    }
+});
+
+app.listen(PORT, () => console.log(`Server chạy trên port ${PORT}`));

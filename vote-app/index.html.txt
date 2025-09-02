@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Bình chọn cửa hàng - Facebook + Telegram</title>
+<style>
+body {font-family: Arial, sans-serif; background: #f0f2f5; display: flex; justify-content: center; align-items: flex-start; padding-top: 40px; margin: 0;}
+.card {background: #fff; padding: 24px; border-radius: 14px; box-shadow: 0 4px 20px rgba(0,0,0,.1); width: 400px; text-align: center; margin-bottom: 20px;}
+h1 {font-size: 20px; margin-bottom: 18px; color: #333;}
+.store-option {display: block; text-align: left; margin: 8px 0; padding: 8px; border: 1px solid #ddd; border-radius: 8px;}
+.vote-btn, .report-btn {background: #4caf50; color: #fff; border: none; padding: 12px 18px; border-radius: 8px; font-size: 16px; cursor: pointer; margin-top: 16px; width: 100%;}
+.vote-btn:hover, .report-btn:hover {background: #43a047;}
+table {width: 100%; border-collapse: collapse; margin-top: 12px;}
+th, td {border: 1px solid #ddd; padding: 8px; text-align: center; font-size: 14px;}
+th {background: #f2f2f2;}
+.toast {visibility: hidden; min-width: 240px; background: #333; color: #fff; text-align: center; border-radius: 8px; padding: 16px; position: fixed; z-index: 1; left: 50%; bottom: 30px; transform: translateX(-50%); font-size: 16px;}
+.toast.show {visibility: visible; animation: fadein 0.5s, fadeout 0.5s 2.5s;}
+@keyframes fadein {from {bottom: 0; opacity: 0;} to {bottom: 30px; opacity: 1;}}
+@keyframes fadeout {from {bottom: 30px; opacity: 1;} to {bottom: 0; opacity: 0;}}
+.confetti {position: fixed; width: 10px; height: 10px; top: -10px; animation: fall 3s linear forwards;}
+@keyframes fall {to { transform: translateY(100vh) rotate(720deg); opacity: 0; }}
+</style>
+</head>
+<body>
+
+<!-- Facebook Login -->
+<div class="card" id="loginCard">
+<h1>Đăng nhập Facebook để bình chọn</h1>
+<fb:login-button 
+  scope="public_profile,email"
+  onlogin="checkLoginState();">
+</fb:login-button>
+</div>
+
+<!-- Bình chọn cửa hàng -->
+<div class="card" id="voteCard" style="display:none;">
+<h1>Bình chọn cửa hàng</h1>
+<label class="store-option"><input type="radio" name="store" value="A"> Cửa hàng A</label>
+<label class="store-option"><input type="radio" name="store" value="B"> Cửa hàng B</label>
+<label class="store-option"><input type="radio" name="store" value="C"> Cửa hàng C</label>
+<button class="vote-btn" onclick="vote()">Bình chọn</button>
+</div>
+
+<!-- Admin quản lý -->
+<div class="card" id="adminCard" style="display:none;">
+<h1>Admin: Danh sách bình chọn</h1>
+<button class="report-btn" onclick="sendReport()">Gửi báo cáo tổng hợp qua Telegram</button>
+<table id="voteTable">
+  <thead>
+    <tr><th>STT</th><th>Tên</th><th>Email</th><th>FB ID</th><th>Cửa hàng</th><th>Thời gian</th></tr>
+  </thead>
+  <tbody></tbody>
+</table>
+</div>
+
+<div id="toast" class="toast">Hoàn thành! 🎉</div>
+
+<!-- Facebook SDK -->
+<div id="fb-root"></div>
+<script async defer crossorigin="anonymous"
+  src="https://connect.facebook.net/en_US/sdk.js"></script>
+
+<script>
+window.fbAsyncInit = function() {
+  FB.init({
+    appId      : '24822775267306460
+', // 🔴 Thay bằng Facebook App ID thật
+    cookie     : true,
+    xfbml      : true,
+    version    : 'v20.0'
+  });
+};
+
+function checkLoginState() {
+  FB.getLoginStatus(function(response) {
+    if (response.status === 'connected') {
+      FB.api('/me', {fields: 'id,name,email'}, function(user) {
+        localStorage.setItem("fbUser", JSON.stringify(user));
+        document.getElementById("loginCard").style.display = "none";
+        document.getElementById("voteCard").style.display = "block";
+        document.getElementById("adminCard").style.display = "block";
+        loadVoteTable();
+      });
+    } else { alert("Vui lòng đăng nhập để tiếp tục!"); }
+  });
+}
+
+// ================== VOTE ===================
+function vote() {
+  const user = JSON.parse(localStorage.getItem("fbUser"));
+  const selected = document.querySelector('input[name="store"]:checked');
+  if (!selected) { alert("Vui lòng chọn cửa hàng!"); return; }
+  const choice = selected.value;
+  const time = new Date().toLocaleString("vi-VN");
+
+  // gửi server
+  fetch('/vote', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user, choice, time })
+  })
+  .then(res => res.json())
+  .then(data => {
+    showToast();
+    launchConfetti();
+    loadVoteTable();
+  })
+  .catch(err => console.error(err));
+}
+
+// ================== Admin Table ===================
+function loadVoteTable() {
+  fetch('/votes')
+    .then(res => res.json())
+    .then(votes => {
+      const tbody = document.querySelector("#voteTable tbody");
+      tbody.innerHTML = "";
+      votes.forEach((v,i) => {
+        const row = `<tr>
+          <td>${i+1}</td>
+          <td>${v.user.name}</td>
+          <td>${v.user.email || ""}</td>
+          <td>${v.user.id}</td>
+          <td>${v.choice}</td>
+          <td>${v.time}</td>
+        </tr>`;
+        tbody.innerHTML += row;
+      });
+    });
+}
+
+// Gửi báo cáo tổng hợp Telegram
+function sendReport() {
+  fetch('/votes')
+    .then(res => res.json())
+    .then(votes => {
+      if(votes.length===0){ alert("Chưa có phiếu nào!"); return;}
+      fetch('/vote', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ 
+          user:{name:"Admin"}, 
+          choice:`Báo cáo tổng hợp ${votes.length} phiếu`, 
+          time:new Date().toLocaleString("vi-VN") 
+        })
+      }).then(()=>showToast());
+    });
+}
+
+// ================== Hiệu ứng ===================
+function showToast() {
+  const toast = document.getElementById("toast");
+  toast.className = "toast show";
+  setTimeout(()=>{ toast.className = toast.className.replace("show",""); },3000);
+}
+
+function launchConfetti() {
+  for(let i=0;i<30;i++){
+    const confetti=document.createElement("div");
+    confetti.className="confetti";
+    confetti.style.left=Math.random()*window.innerWidth+"px";
+    confetti.style.background=randomColor();
+    confetti.style.animationDuration=(2+Math.random()*3)+"s";
+    document.body.appendChild(confetti);
+    setTimeout(()=>confetti.remove(),5000);
+  }
+}
+
+function randomColor() {
+  const colors=["#f44336","#e91e63","#9c27b0","#3f51b5","#2196f3","#4caf50","#ff9800","#795548"];
+  return colors[Math.floor(Math.random()*colors.length)];
+}
+</script>
+</body>
+</html>
